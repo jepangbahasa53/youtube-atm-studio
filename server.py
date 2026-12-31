@@ -49,7 +49,7 @@ class GeminiKeyPool:
         raw_keys = os.getenv("GEMINI_API_KEYS", "")
         self.keys: List[Dict[str, Any]] = []
         self.mode = mode if mode in ("round_robin", "sequential") else os.getenv("GEMINI_ROTATION_MODE", "round_robin")
-        self.model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.current_index = 0
         # Key dari env hosting + key yang disimpan browser pengguna
         # (header X-Gemini-Keys). Di hosting serverless memori proses
@@ -103,7 +103,7 @@ class GeminiKeyPool:
         if not self.keys:
             raise HTTPException(
                 status_code=400,
-                detail="Belum ada Gemini API Key. Tambahkan minimal 1 API Key di panel atas atau di Settings -> Secrets Hugging Face!"
+                detail="Belum ada Gemini API Key. Tambahkan minimal 1 API Key di panel atas."
             )
 
         total = len(self.keys)
@@ -146,7 +146,7 @@ class GeminiKeyPool:
                 # Jangan tampilkan pesan error mentah ke browser.
                 if "429" in err_msg or "RESOURCE_EXHAUSTED" in err_msg.upper():
                     key_obj["last_error"] = "Kuota Gemini habis / rate limit (429)"
-                    if "DAILY" in err_msg.upper() or "PER DAY" in err_msg.upper():
+                    if any(x in err_msg.upper() for x in ("DAILY", "PER DAY", "PERDAY", "LIMIT: 0")):
                         key_obj["status"] = "exhausted"
                         key_obj["cooldown_until"] = time.time() + 3600
                     else:
@@ -160,9 +160,10 @@ class GeminiKeyPool:
                     key_obj["status"] = "cooldown"
                     key_obj["cooldown_until"] = time.time() + 30
 
+        reasons = sorted({k["last_error"] for k in self.keys if k["last_error"]})
         raise HTTPException(
             status_code=503,
-            detail="Semua Gemini API Key sedang cooldown/habis kuota. Tambah key baru atau tunggu 60 detik."
+            detail=f"Gemini ({self.model}) belum bisa dipakai: " + ("; ".join(reasons) if reasons else "semua key sedang cooldown") + ". Key baru pun bisa cooldown bila kuota proyeknya 0/habis; periksa rate limit proyek di Google AI Studio."
         )
 
 

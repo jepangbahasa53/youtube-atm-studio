@@ -5,13 +5,14 @@ import re
 import secrets
 from pathlib import Path
 from typing import List, Optional, Dict, Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from google import genai
+import httpx
 import yt_dlp
 
 load_dotenv()
@@ -259,11 +260,93 @@ def api_keys_mode(req: ModeRequest):
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 
 
+def _iso8601_duration_seconds(value: str) -> int:
+    m = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", value or "")
+    if not m:
+        return 0
+    h, mi, s = (int(x or 0) for x in m.groups())
+    return h * 3600 + mi * 60 + s
+
+
+def youtube_api_scrape(channel_url: str, limit: int, api_key: str) -> Dict[str, Any]:
+    """Data resmi YouTube Data API v3 memakai key milik pengguna."""
+    parsed = urlparse(channel_url.strip())
+    qs = parse_qs(parsed.query)
+    path = parsed.path.strip("/")
+    parts = [p for p in path.split("/") if p]
+
+    def call(resource: str, **params: Any) -> Dict[str, Any]:
+        params["key"] = api_key
+        r = httpx.get(f"https://www.googleapis.com/youtube/v3/{resource}", params=params, timeout=20)
+        if r.status_code != 200:
+            raise HTTPException(status_code=502, detail="YouTube API menolak permintaan. Periksa YouTube API key dan kuotanya, lalu coba lagi.")
+        return r.json()
+
+    channel_id = ""
+    if parts and parts[0].startswith("@"):
+        items = call("channels", part="id", forHandle=parts[0]).get("items") or []
+        channel_id = items[0]["id"] if items else ""
+    elif len(parts) >= 2 and parts[0] == "channel":
+        channel_id = parts[1]
+    elif qs.get("v"):
+        items = call("videos", part="snippet", id=qs["v"][0]).get("items") or []
+        channel_id = items[0]["snippet"]["channelId"] if items else ""
+    elif (parsed.hostname or "").lower() == "youtu.be" and parts:
+        items = call("videos", part="snippet", id=parts[0]).get("items") or []
+        channel_id = items[0]["snippet"]["channelId"] if items else ""
+    elif qs.get("list"):
+        items = call("playlists", part="snippet", id=qs["list"][0]).get("items") or []
+        channel_id = items[0]["snippet"]["channelId"] if items else ""
+    if not channel_id:
+        raise HTTPException(status_code=400, detail="Channel tidak ditemukan dari URL itu. Pakai URL channel, @handle, video, atau playlist YouTube.")
+
+    channels = call("channels", part="snippet,statistics,contentDetails", id=channel_id).get("items") or []
+    if not channels:
+        raise HTTPException(status_code=404, detail="Channel YouTube tidak ditemukan.")
+    ch = channels[0]
+    uploads = ch["contentDetails"]["relatedPlaylists"]["uploads"]
+    playlist = call("playlistItems", part="contentDetails", playlistId=uploads, maxResults=limit).get("items") or []
+    video_ids = [i["contentDetails"]["videoId"] for i in playlist]
+    videos = []
+    if video_ids:
+        details = call("videos", part="snippet,statistics,contentDetails", id=",".join(video_ids)).get("items") or []
+        by_id = {v["id"]: v for v in details}
+        for vid in video_ids:
+            v = by_id.get(vid)
+            if not v:
+                continue
+            stats = v.get("statistics") or {}
+            videos.append({
+                "id": vid,
+                "title": v["snippet"].get("title") or "(tanpa judul)",
+                "url": f"https://www.youtube.com/watch?v={vid}",
+                "view_count": int(stats.get("viewCount") or 0),
+                "like_count": int(stats.get("likeCount") or 0),
+                "comment_count": int(stats.get("commentCount") or 0),
+                "duration": _iso8601_duration_seconds((v.get("contentDetails") or {}).get("duration", "")),
+                "published_at": v["snippet"].get("publishedAt") or "",
+            })
+    stats = ch.get("statistics") or {}
+    return {
+        "channel": ch["snippet"].get("title") or "Channel Target",
+        "channel_id": channel_id,
+        "subscriber_count": int(stats.get("subscriberCount") or 0),
+        "channel_view_count": int(stats.get("viewCount") or 0),
+        "video_count": int(stats.get("videoCount") or 0),
+        "source": "youtube_api",
+        "total": len(videos),
+        "videos": videos,
+    }
+
+
 @app.post("/api/scrape-channel")
-def api_scrape_channel(req: ScrapeRequest):
+def api_scrape_channel(req: ScrapeRequest, request: Request):
     parsed = urlparse(req.channel_url.strip())
     if parsed.scheme != "https" or (parsed.hostname or "").lower() not in YOUTUBE_HOSTS:
         raise HTTPException(status_code=400, detail="URL harus https://www.youtube.com/... (channel, playlist, atau video YouTube).")
+    yt_key = request.headers.get("x-youtube-api-key", "").strip()[:200] or os.getenv("YOUTUBE_API_KEY", "").strip()
+    if yt_key:
+        return youtube_api_scrape(req.channel_url, req.limit, yt_key)
     ydl_opts = {
         "extract_flat": True,
         "playlistend": req.limit,

@@ -52,7 +52,7 @@
   <div class="row" style="justify-content:space-between;">
     <div>
       <h2>YouTube ATM & Agen Auto-Benahi Studio</h2>
-      <div class="small">Online Web Mode • Multi-Key Gemini Auto-Failover • Key dari panel hilang saat server restart, key permanen isi sebagai secret GEMINI_API_KEYS</div>
+      <div class="small">Online Web Mode • Multi-Key Gemini Auto-Failover • API key tersimpan di browser ini dan tetap nempel</div>
     </div>
     <div class="row">
       <select id="profileSelect" style="width:190px;" disabled title="Belum terhubung ke channel YouTube">
@@ -74,6 +74,11 @@
       <button class="secondary" onclick="loadKeyStatus()">Refresh Status</button>
     </div>
     <div id="keyStrip" class="row"><span class="small">Memuat status Gemini Key Pool...</span></div>
+    <div class="row" style="margin-top:8px;">
+      <input id="youtubeKeyInput" type="password" placeholder="Tempel YouTube API Key untuk data channel resmi & akurat..." style="flex:1;" />
+      <button onclick="saveYoutubeKey()">+ Simpan YouTube API Key</button>
+    </div>
+    <div id="youtubeKeyStatus" class="small" style="margin-top:6px;"></div>
   </div>
 </div>
 
@@ -209,6 +214,7 @@ async function apiFetch(url, options = {}) {
   const run = () => fetch(url, {...options, headers: {...(options.headers || {}),
     "X-App-Token": localStorage.getItem("atm_app_token") || "",
     "X-Gemini-Keys": localStorage.getItem("atm_gemini_keys") || "",
+    "X-YouTube-Api-Key": localStorage.getItem("atm_youtube_api_key") || "",
     "X-Rotation-Mode": localStorage.getItem("atm_rotation_mode") || "round_robin"}});
   let r = await run();
   if (r.status === 401) {
@@ -292,6 +298,22 @@ async function addKeys() {
   alert("Gemini API Key tersimpan di browser ini dan akan tetap nempel.");
 }
 
+function renderYoutubeKeyStatus() {
+  const k = localStorage.getItem("atm_youtube_api_key") || "";
+  document.getElementById("youtubeKeyStatus").textContent = k
+    ? "YouTube API Key tersimpan di browser ini (..." + k.slice(-4) + ") dan tetap nempel. Data channel diambil dari API resmi YouTube."
+    : "Belum ada YouTube API Key — data channel ditarik yt-dlp dan bisa terbatas.";
+}
+
+function saveYoutubeKey() {
+  const val = document.getElementById("youtubeKeyInput").value.trim();
+  if (!val) return;
+  localStorage.setItem("atm_youtube_api_key", val);
+  document.getElementById("youtubeKeyInput").value = "";
+  renderYoutubeKeyStatus();
+  alert("YouTube API Key tersimpan di browser ini dan akan tetap nempel.");
+}
+
 async function setRotationMode() {
   localStorage.setItem("atm_rotation_mode", document.getElementById("rotationMode").value);
 }
@@ -309,7 +331,7 @@ async function scrapeTarget() {
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail);
     scrapedText = d.videos.map(v => `- ${v.title} (${v.view_count} views)`).join("\n");
-    document.getElementById("scrapeInfo").textContent = `Berhasil menarik ${d.total} video dari ${d.channel}.`;
+    document.getElementById("scrapeInfo").textContent = `Berhasil menarik ${d.total} video dari ${d.channel}` + (d.source === "youtube_api" ? ` lewat YouTube API resmi (${(d.subscriber_count || 0).toLocaleString()} subscriber).` : " lewat yt-dlp.");
   } catch (e) {
     alert("Error scrape: " + e.message);
   } finally {
@@ -421,6 +443,7 @@ function copyText(id) {
 
 renderVideos();
 loadKeyStatus();
+renderYoutubeKeyStatus();
 setInterval(loadKeyStatus, 15000);
 </script>
 </body>

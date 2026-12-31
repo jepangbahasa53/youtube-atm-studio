@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>YouTube ATM & Agen Auto-Benahi Studio</title>
+<style>
+  :root {
+    --bg: #0f0f0f; --surface: #181818; --surface2: #222222;
+    --border: #303030; --text: #f1f1f1; --muted: #aaaaaa;
+    --accent: #3ea6ff; --red: #ff4e45; --green: #2ba640; --yellow: #f9ab00;
+  }
+  * { box-sizing: border-box; font-family: 'Segoe UI', Roboto, Arial, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+  h2, h3 { margin: 0 0 8px 0; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  input, select, textarea {
+    width: 100%; background: var(--surface2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: 9px 10px; font-size: 13px;
+  }
+  textarea { min-height: 110px; resize: vertical; line-height: 1.45; }
+  button {
+    background: var(--accent); color: #000; border: none; border-radius: 6px;
+    padding: 9px 14px; font-weight: 600; cursor: pointer; font-size: 13px;
+  }
+  button.secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  button.success { background: var(--green); color: #fff; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .pill.ready, .pill.green { background: #12381c; color: #57e378; }
+  .pill.cooldown, .pill.yellow { background: #3d2e00; color: #ffd15c; }
+  .pill.exhausted, .pill.invalid, .pill.red { background: #421414; color: #ff7b75; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .metric-box { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .metric-val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  .chat-log { max-height: 280px; overflow-y: auto; background: #121212; border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+  .msg { margin-bottom: 10px; padding: 8px 10px; border-radius: 6px; font-size: 13px; white-space: pre-wrap; }
+  .msg.user { background: #1f2d3d; margin-left: 15%; }
+  .msg.ai { background: #222; margin-right: 15%; border-left: 3px solid var(--accent); }
+  .small { font-size: 12px; color: var(--muted); }
+  .preview-box { background: #0b0b0b; border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div class="row" style="justify-content:space-between;">
+    <div>
+      <h2>YouTube ATM & Agen Auto-Benahi Studio</h2>
+      <div class="small">Online Web Mode • Multi-Key Gemini Auto-Failover • Key dari panel hilang saat server restart, key permanen isi sebagai secret GEMINI_API_KEYS</div>
+    </div>
+    <div class="row">
+      <select id="profileSelect" style="width:190px;" disabled title="Belum terhubung ke channel YouTube">
+        <option value="channel_utama">Profil: Channel Utama</option>
+        <option value="channel_2">Profil: Channel Kedua</option>
+        <option value="channel_3">Profil: Channel Ketiga</option>
+      </select>
+      <select id="rotationMode" style="width:180px;" onchange="setRotationMode()">
+        <option value="round_robin">Rotasi: Round-Robin</option>
+        <option value="sequential">Rotasi: Sequential</option>
+      </select>
+    </div>
+  </div>
+
+  <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
+    <div class="row" style="margin-bottom:8px;">
+      <input id="newKeyInput" type="password" placeholder="Tempel 1 atau banyak Gemini API Key (pisahkan dengan koma)..." style="flex:1;" />
+      <button onclick="addKeys()">+ Tambah API Key</button>
+      <button class="secondary" onclick="loadKeyStatus()">Refresh Status</button>
+    </div>
+    <div id="keyStrip" class="row"><span class="small">Memuat status Gemini Key Pool...</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>1. Dashboard Video & Radar Diagnosa Optimasi</h3>
+  <div class="small" style="color:var(--yellow);">DATA CONTOH — angka dan video di bawah ini contoh tampilan, belum terhubung ke channel YouTube kamu.</div>
+  <div class="grid-4" style="margin:12px 0;">
+    <div class="metric-box"><div class="small">Views (28 Hari)</div><div class="metric-val">—</div></div>
+    <div class="metric-box"><div class="small">Watch Time (Jam)</div><div class="metric-val">—</div></div>
+    <div class="metric-box"><div class="small">Avg View Duration</div><div class="metric-val">—</div></div>
+    <div class="metric-box"><div class="small">Sisa Kuota YouTube API</div><div class="metric-val">—</div></div>
+  </div>
+  <table>
+    <thead>
+      <tr><th>Video</th><th>Performa</th><th>Radar Diagnosa</th><th>Aksi Cepat</th></tr>
+    </thead>
+    <tbody id="videoTable"></tbody>
+  </table>
+</div>
+
+<div class="card" id="optimizerCard">
+  <h3>2. Agen Auto-Benahi, Policy Guard & Feed Previewer</h3>
+  <div class="grid-2" style="margin-top:10px;">
+    <div>
+      <label class="small">Judul Saat Ini</label>
+      <input id="optOldTitle" value="Relaxing Jazz Music 1 Hour" />
+      <label class="small" style="display:block;margin-top:8px;">Deskripsi Saat Ini</label>
+      <textarea id="optOldDesc">Listen to relaxing jazz music for study and sleep.</textarea>
+      <label class="small" style="display:block;margin-top:8px;">Tags Saat Ini</label>
+      <input id="optOldTags" value="jazz, music, relaxing" />
+      <div class="row" style="margin-top:10px;">
+        <button onclick="runRewrite()" id="btnRewrite">Racik Ulang dengan Agen AI</button>
+        <button class="secondary" onclick="rollbackVideo()">Rollback ke Asli</button>
+      </div>
+    </div>
+    <div>
+      <label class="small">Hasil Optimasi AI (Judul Baru)</label>
+      <input id="optNewTitle" placeholder="Hasil judul baru..." oninput="updatePreview()" />
+      <label class="small" style="display:block;margin-top:8px;">Deskripsi + Chapter + Hashtag Baru</label>
+      <textarea id="optNewDesc" placeholder="Hasil deskripsi baru..."></textarea>
+      <label class="small" style="display:block;margin-top:8px;">Tags Baru & Pinned Comment CTA</label>
+      <input id="optNewTags" placeholder="Tags baru..." />
+      <input id="optPinned" placeholder="Auto-Pinned Comment CTA..." style="margin-top:6px;" />
+      <div id="guardStatus" class="small" style="margin-top:8px;"></div>
+      <div class="preview-box" style="margin-top:8px;">
+        <div class="small">Simulasi Tampilan HP (Maks 65 karakter aman):</div>
+        <div id="mobilePreview" style="font-weight:700; margin-top:4px;">-</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>3. Chat Langsung dengan Agen AI (Terhubung Konteks Dashboard)</h3>
+  <div class="chat-log" id="chatLog">
+    <div class="msg ai">Halo bro! Gue siap bantu analisa channel target, racik ulang judul/deskripsi video yang merah, atau susun strategi upload. Mau mulai dari mana?</div>
+  </div>
+  <div class="row" style="margin-bottom:8px;">
+    <button class="secondary" onclick="quickChat('Video mana di dashboard yang paling mendesak dibenahi dulu dan kenapa?')">Prioritas Benahi</button>
+    <button class="secondary" onclick="quickChat('Buatkan 5 ide judul viral untuk niche yang sedang saya garap')">5 Ide Judul</button>
+    <button class="secondary" onclick="quickChat('Berikan ide potongan YouTube Shorts dari video juara saya')">Ide Shorts</button>
+  </div>
+  <div class="row">
+    <input id="chatInput" placeholder="Ketik perintah ke Agen AI..." style="flex:1;" onkeydown="if(event.key==='Enter') sendChat()" />
+    <button onclick="sendChat()" id="btnChat">Kirim</button>
+  </div>
+</div>
+
+<div class="card">
+  <h3>4. Auto-ATM Pipeline (yt-dlp Scraper + 5 Blok Terbuka Penuh)</h3>
+  <div class="grid-2" style="margin-top:10px;">
+    <div>
+      <label class="small">Pilih Mode</label>
+      <select id="atmMode">
+        <option value="new">Opsi A: Pembuatan Channel Baru (Dari Nol)</option>
+        <option value="fix">Opsi B: Pembenahan Channel Sudah Ada (Niche Sama)</option>
+      </select>
+      <label class="small" style="display:block;margin-top:8px;">URL / Nama Channel Target ATM</label>
+      <div class="row">
+        <input id="targetChannel" placeholder="https://www.youtube.com/@NamaChannelTarget" style="flex:1;" />
+        <button class="secondary" onclick="scrapeTarget()" id="btnScrape">Scrape yt-dlp</button>
+      </div>
+      <div id="scrapeInfo" class="small" style="margin-top:6px;"></div>
+    </div>
+    <div>
+      <label class="small">Niche & Target Audiens</label>
+      <div class="row">
+        <input id="atmNiche" placeholder="Contoh: Smooth Jazz Ambience / Rain ASMR" style="flex:1;" />
+        <input id="atmAudience" value="US, UK, Australia" style="width:170px;" />
+      </div>
+      <label class="small" style="display:block;margin-top:8px;">Info Channel Lama (Khusus Mode B)</label>
+      <input id="myChannelInfo" placeholder="Contoh: Views seret di bawah 200, CTR rendah..." />
+      <div class="row" style="margin-top:10px;">
+        <button onclick="generateATM()" id="btnGenATM">Analisa ATM & Cetak 5 Blok</button>
+        <button class="success" onclick="downloadAllTXT()">Download Paket Bahan (.TXT)</button>
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top:16px;">
+    <label class="small">BLOK 0: Rekomendasi Setup Channel Baru / Audit Pembenahan Channel</label>
+    <textarea id="blok0"></textarea>
+  </div>
+  <div class="grid-2" style="margin-top:12px;">
+    <div>
+      <label class="small">BLOK 1: Blueprint ATM (Tiru & Modifikasi)</label>
+      <textarea id="blok1"></textarea>
+      <button class="secondary" style="margin-top:4px;" onclick="copyText('blok1')">Salin Blok 1</button>
+    </div>
+    <div>
+      <label class="small">BLOK 2: Paket SEO Video (Judul, Deskripsi, Tags)</label>
+      <textarea id="blok2"></textarea>
+      <button class="secondary" style="margin-top:4px;" onclick="copyText('blok2')">Salin Blok 2</button>
+    </div>
+    <div>
+      <label class="small">BLOK 3: Prompt Visual (Thumbnail & Scene)</label>
+      <textarea id="blok3"></textarea>
+      <button class="secondary" style="margin-top:4px;" onclick="copyText('blok3')">Salin Blok 3</button>
+    </div>
+    <div>
+      <label class="small">BLOK 4: Prompt Audio / Skrip & Chapter</label>
+      <textarea id="blok4"></textarea>
+      <button class="secondary" style="margin-top:4px;" onclick="copyText('blok4')">Salin Blok 4</button>
+    </div>
+  </div>
+</div>
+
+<script>
+function escapeHtml(v) {
+  return String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+async function apiFetch(url, options = {}) {
+  const run = () => fetch(url, {...options, headers: {...(options.headers || {}), "X-App-Token": localStorage.getItem("atm_app_token") || ""}});
+  let r = await run();
+  if (r.status === 401) {
+    const t = prompt("Masukkan token akses aplikasi (APP_ACCESS_TOKEN):");
+    if (t) { localStorage.setItem("atm_app_token", t.trim()); r = await run(); }
+  }
+  return r;
+}
+const sampleVideos = [
+  { id: "vid1", title: "Relaxing Jazz Music 1 Hour", views: 185, avd: "04:12", badge: "red", diag: "Ganti Judul & Thumbnail", desc: "Listen to relaxing jazz music.", tags: "jazz, music" },
+  { id: "vid2", title: "Rainy Night Coffee Shop Jazz Ambience", views: 1420, avd: "21:30", badge: "yellow", diag: "Benahi SEO & Chapter", desc: "Cozy coffee shop jazz.", tags: "coffee shop jazz" },
+  { id: "vid3", title: "Warm 1950s Vintage Jazz & Heavy Rain on Tin Roof (3 Hours)", views: 18900, avd: "34:15", badge: "green", diag: "Video Juara (Outlier)", desc: "3 hours vintage jazz with rain.", tags: "vintage jazz, 1950s jazz, rain asmr" }
+];
+let scrapedText = "";
+let backupMeta = null;
+
+function renderVideos() {
+  document.getElementById("videoTable").innerHTML = sampleVideos.map((v, i) => `
+    <tr>
+      <td><b>${escapeHtml(v.title)}</b><div class="small">ID: ${escapeHtml(v.id)} (contoh)</div></td>
+      <td>${v.views.toLocaleString()} views<div class="small">AVD: ${escapeHtml(v.avd)}</div></td>
+      <td><span class="pill ${v.badge}">${escapeHtml(v.diag)}</span></td>
+      <td><button class="secondary" onclick="loadToOptimizer(${i})">Optimasi Video Ini</button></td>
+    </tr>
+  `).join("");
+}
+
+function loadToOptimizer(i) {
+  const v = sampleVideos[i];
+  backupMeta = { ...v };
+  document.getElementById("optOldTitle").value = v.title;
+  document.getElementById("optOldDesc").value = v.desc;
+  document.getElementById("optOldTags").value = v.tags;
+  document.getElementById("optimizerCard").scrollIntoView({ behavior: "smooth" });
+}
+
+function rollbackVideo() {
+  if (!backupMeta) return alert("Belum ada data backup untuk di-rollback.");
+  document.getElementById("optNewTitle").value = backupMeta.title;
+  document.getElementById("optNewDesc").value = backupMeta.desc;
+  document.getElementById("optNewTags").value = backupMeta.tags;
+  updatePreview();
+  alert("Metadata dikembalikan ke versi asli.");
+}
+
+function updatePreview() {
+  const t = document.getElementById("optNewTitle").value || "";
+  document.getElementById("mobilePreview").textContent = t.length > 65 ? t.slice(0, 62) + "..." : (t || "-");
+}
+
+async function loadKeyStatus() {
+  let r, d;
+  try { r = await apiFetch("/api/keys/status"); d = await r.json(); }
+  catch (e) { document.getElementById("keyStrip").innerHTML = '<span class="pill red">Server tidak terjangkau</span>'; return; }
+  if (!r.ok) { document.getElementById("keyStrip").innerHTML = '<span class="pill red">' + escapeHtml(d.detail || "Gagal memuat status key") + '</span>'; return; }
+  document.getElementById("rotationMode").value = d.mode;
+  const el = document.getElementById("keyStrip");
+  if (!d.keys.length) {
+    el.innerHTML = '<span class="pill exhausted">Belum ada Gemini API Key — Tambahkan minimal 1 key di atas atau di HF Secrets!</span>';
+    return;
+  }
+  el.innerHTML = d.keys.map(k => `
+    <span class="pill ${k.status}">
+      Key #${k.index} (${escapeHtml(k.masked)}) • ${escapeHtml(k.status.toUpperCase())} ${k.cooldown_remaining_sec ? `(${k.cooldown_remaining_sec}s)` : ''} • ${k.requests} req
+    </span>
+  `).join("");
+}
+
+async function addKeys() {
+  const val = document.getElementById("newKeyInput").value.trim();
+  if (!val) return;
+  const r = await apiFetch("/api/keys/add", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ api_key: val })
+  });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); return alert(d.detail || "Gagal menambah key."); }
+  document.getElementById("newKeyInput").value = "";
+  loadKeyStatus();
+}
+
+async function setRotationMode() {
+  await apiFetch("/api/keys/mode", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ mode: document.getElementById("rotationMode").value })
+  });
+}
+
+async function scrapeTarget() {
+  const url = document.getElementById("targetChannel").value.trim();
+  if (!url) return alert("Masukkan URL channel YouTube target dulu.");
+  const btn = document.getElementById("btnScrape");
+  btn.disabled = true; btn.textContent = "Scraping...";
+  try {
+    const r = await apiFetch("/api/scrape-channel", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ channel_url: url, limit: 12 })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail);
+    scrapedText = d.videos.map(v => `- ${v.title} (${v.view_count} views)`).join("\n");
+    document.getElementById("scrapeInfo").textContent = `Berhasil menarik ${d.total} video dari ${d.channel}.`;
+  } catch (e) {
+    alert("Error scrape: " + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = "Scrape yt-dlp";
+  }
+}
+
+async function generateATM() {
+  const btn = document.getElementById("btnGenATM");
+  btn.disabled = true; btn.textContent = "Memproses AI...";
+  try {
+    const r = await apiFetch("/api/generate-atm", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        mode: document.getElementById("atmMode").value,
+        target_channel: document.getElementById("targetChannel").value || "Channel Kompetitor",
+        niche: document.getElementById("atmNiche").value || "Musik & Ambience",
+        audience: document.getElementById("atmAudience").value,
+        my_channel_info: document.getElementById("myChannelInfo").value,
+        scraped_summary: scrapedText
+      })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail);
+    for (let i = 0; i <= 4; i++) {
+      document.getElementById("blok" + i).value = d.blocks["blok" + i] || "";
+    }
+    loadKeyStatus();
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = "Analisa ATM & Cetak 5 Blok";
+  }
+}
+
+async function runRewrite() {
+  const btn = document.getElementById("btnRewrite");
+  btn.disabled = true; btn.textContent = "Meracik...";
+  try {
+    const r = await apiFetch("/api/rewrite-video", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        title: document.getElementById("optOldTitle").value,
+        description: document.getElementById("optOldDesc").value,
+        tags: document.getElementById("optOldTags").value
+      })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail);
+    document.getElementById("optNewTitle").value = d.result.title || "";
+    document.getElementById("optNewDesc").value = d.result.description || "";
+    document.getElementById("optNewTags").value = (d.result.tags || []).join(", ");
+    document.getElementById("optPinned").value = d.result.pinned_comment || "";
+    updatePreview();
+    const g = d.guard;
+    document.getElementById("guardStatus").innerHTML = g.safe
+      ? `<span class="pill ready">Policy Guard: AMAN</span> ${escapeHtml(g.warnings.join(" "))}`
+      : `<span class="pill red">Policy Guard: PERLU PERBAIKAN</span> ${escapeHtml(g.errors.join(" "))}`;
+    loadKeyStatus();
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = "Racik Ulang dengan Agen AI";
+  }
+}
+
+async function sendChat() {
+  const inp = document.getElementById("chatInput");
+  const msg = inp.value.trim();
+  if (!msg) return;
+  const log = document.getElementById("chatLog");
+  log.innerHTML += `<div class="msg user">${escapeHtml(msg)}</div>`;
+  inp.value = "";
+  const ctx = "Video Dashboard (DATA CONTOH, bukan channel asli): " + sampleVideos.map(v => `${v.title} (${v.views} views, ${v.diag})`).join("; ");
+  try {
+    const r = await apiFetch("/api/chat", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ message: msg, context: ctx })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail);
+    log.innerHTML += `<div class="msg ai">${escapeHtml(d.text)}\n<span class="small">[Diproses oleh Key ${escapeHtml(d.used_key)}]</span></div>`;
+    log.scrollTop = log.scrollHeight;
+    loadKeyStatus();
+  } catch (e) {
+    log.innerHTML += `<div class="msg ai" style="color:var(--red);">Error: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function quickChat(text) {
+  document.getElementById("chatInput").value = text;
+  sendChat();
+}
+
+function downloadAllTXT() {
+  const niche = (document.getElementById("atmNiche").value || "proyek_atm").replace(/[^a-zA-Z0-9_-]+/g, "_");
+  const content = [0,1,2,3,4].map(i => `=== BLOK ${i} ===\n` + (document.getElementById("blok"+i).value || "-")).join("\n\n");
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${niche}_paket_atm.txt`;
+  a.click();
+}
+
+function copyText(id) {
+  navigator.clipboard.writeText(document.getElementById(id).value);
+  alert("Disalin ke clipboard!");
+}
+
+renderVideos();
+loadKeyStatus();
+setInterval(loadKeyStatus, 15000);
+</script>
+</body>
+</html>

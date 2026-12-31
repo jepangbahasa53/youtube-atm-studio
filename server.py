@@ -44,13 +44,16 @@ def healthz():
 
 
 class GeminiKeyPool:
-    def __init__(self):
+    def __init__(self, extra_keys: str = "", mode: str = ""):
         raw_keys = os.getenv("GEMINI_API_KEYS", "")
         self.keys: List[Dict[str, Any]] = []
-        self.mode = os.getenv("GEMINI_ROTATION_MODE", "round_robin")
+        self.mode = mode if mode in ("round_robin", "sequential") else os.getenv("GEMINI_ROTATION_MODE", "round_robin")
         self.model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
         self.current_index = 0
-        for k in [x.strip() for x in raw_keys.split(",") if x.strip()]:
+        # Key dari env hosting + key yang disimpan browser pengguna
+        # (header X-Gemini-Keys). Di hosting serverless memori proses
+        # tidak menetap, jadi key panel tidak boleh hidup di server saja.
+        for k in [x.strip() for x in (raw_keys + "," + extra_keys).split(",") if x.strip()][:20]:
             self.add_key(k)
 
     def add_key(self, api_key: str):
@@ -165,6 +168,13 @@ class GeminiKeyPool:
 key_pool = GeminiKeyPool()
 
 
+def pool_for(request: Request) -> GeminiKeyPool:
+    return GeminiKeyPool(
+        extra_keys=request.headers.get("x-gemini-keys", "")[:5000],
+        mode=request.headers.get("x-rotation-mode", ""),
+    )
+
+
 def validate_youtube_metadata(title: Any, description: Any, tags: Any) -> Dict[str, Any]:
     title = title if isinstance(title, str) else str(title or "")
     description = description if isinstance(description, str) else str(description or "")
@@ -220,31 +230,30 @@ class ChatRequest(BaseModel):
 
 
 @app.get("/api/keys/status")
-def api_keys_status():
-    return {"mode": key_pool.mode, "model": key_pool.model, "keys": key_pool.get_status()}
+def api_keys_status(request: Request):
+    pool = pool_for(request)
+    return {"mode": pool.mode, "model": pool.model, "keys": pool.get_status()}
 
 
 @app.post("/api/keys/add")
-def api_keys_add(req: KeyAddRequest):
-    # Key dari panel hanya hidup di memori sampai server restart.
-    # Untuk permanen, isi secret GEMINI_API_KEYS di hosting.
-    for k in req.api_key.split(","):
-        if k.strip() and len(key_pool.keys) < 20:
-            key_pool.add_key(k.strip())
-    return {"ok": True, "keys": key_pool.get_status()}
+def api_keys_add(req: KeyAddRequest, request: Request):
+    # Key panel disimpan browser pengguna (localStorage) dan dikirim
+    # sebagai header tiap request, jadi tetap nempel di serverless.
+    pool = GeminiKeyPool(extra_keys=request.headers.get("x-gemini-keys", "") + "," + req.api_key)
+    return {"ok": True, "keys": pool.get_status()}
 
 
 @app.delete("/api/keys/{idx}")
-def api_keys_delete(idx: int):
-    key_pool.remove_key(idx - 1)
-    return {"ok": True, "keys": key_pool.get_status()}
+def api_keys_delete(idx: int, request: Request):
+    pool = pool_for(request)
+    pool.remove_key(idx - 1)
+    return {"ok": True, "keys": pool.get_status()}
 
 
 @app.post("/api/keys/mode")
 def api_keys_mode(req: ModeRequest):
-    if req.mode in ("round_robin", "sequential"):
-        key_pool.mode = req.mode
-    return {"ok": True, "mode": key_pool.mode}
+    mode = req.mode if req.mode in ("round_robin", "sequential") else "round_robin"
+    return {"ok": True, "mode": mode}
 
 
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
@@ -310,7 +319,7 @@ def as_text(value: Any) -> str:
 
 
 @app.post("/api/generate-atm")
-def api_generate_atm(req: ATMGenerateRequest):
+def api_generate_atm(req: ATMGenerateRequest, request: Request):
     mode_desc = (
         "MODE A: PEMBUATAN CHANNEL BARU DARI NOL (berikan rekomendasi nama channel, handle, bio SEO, banner, dan 3 playlist awal)"
         if req.mode == "new"
@@ -332,7 +341,7 @@ Balas WAJIB dalam format JSON valid (tanpa markdown ```json) dengan 5 key persis
   "blok3": "Prompt Visual: Prompt Thumbnail (gaya, warna, teks) & Prompt Scene Video...",
   "blok4": "Prompt Audio / Musik / Skrip & Struktur Chapter Timestamp..."
 }}"""
-    res = key_pool.generate(prompt)
+    res = pool_for(request).generate(prompt)
     parsed = parse_ai_json(res["text"])
     if parsed is None:
         blocks = {"blok0": as_text(res["text"]), "blok1": "", "blok2": "", "blok3": "", "blok4": ""}
@@ -342,7 +351,7 @@ Balas WAJIB dalam format JSON valid (tanpa markdown ```json) dengan 5 key persis
 
 
 @app.post("/api/rewrite-video")
-def api_rewrite_video(req: RewriteRequest):
+def api_rewrite_video(req: RewriteRequest, request: Request):
     prompt = f"""Racik ulang metadata video YouTube ini agar CTR dan SEO-nya jauh lebih tajam.
 Judul Lama: {req.title}
 Deskripsi Lama: {req.description}
@@ -356,7 +365,7 @@ Balas WAJIB dalam format JSON valid (tanpa markdown ```json) dengan key:
   "tags": ["tag1", "tag2", "tag3", "tag4", "tag5"],
   "pinned_comment": "Komentar pancingan CTA untuk di-pin"
 }}"""
-    res = key_pool.generate(prompt)
+    res = pool_for(request).generate(prompt)
     parsed = parse_ai_json(res["text"]) or {
         "title": req.title, "description": as_text(res["text"]), "tags": [], "pinned_comment": ""
     }
@@ -378,12 +387,12 @@ Balas WAJIB dalam format JSON valid (tanpa markdown ```json) dengan key:
 
 
 @app.post("/api/chat")
-def api_chat(req: ChatRequest):
+def api_chat(req: ChatRequest, request: Request):
     sys_prompt = (
         "Kamu adalah Agen Strategi YouTube & Auto-Benahi. Jawab singkat, taktis, langsung ke aksi. "
         f"Konteks dashboard saat ini:\n{req.context}"
     )
-    return key_pool.generate(req.message, system_instruction=sys_prompt)
+    return pool_for(request).generate(req.message, system_instruction=sys_prompt)
 
 
 @app.get("/")

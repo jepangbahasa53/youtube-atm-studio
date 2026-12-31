@@ -206,7 +206,10 @@ function escapeHtml(v) {
   return String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 async function apiFetch(url, options = {}) {
-  const run = () => fetch(url, {...options, headers: {...(options.headers || {}), "X-App-Token": localStorage.getItem("atm_app_token") || ""}});
+  const run = () => fetch(url, {...options, headers: {...(options.headers || {}),
+    "X-App-Token": localStorage.getItem("atm_app_token") || "",
+    "X-Gemini-Keys": localStorage.getItem("atm_gemini_keys") || "",
+    "X-Rotation-Mode": localStorage.getItem("atm_rotation_mode") || "round_robin"}});
   let r = await run();
   if (r.status === 401) {
     const t = prompt("Masukkan token akses aplikasi (APP_ACCESS_TOKEN):");
@@ -264,7 +267,7 @@ async function loadKeyStatus() {
   document.getElementById("rotationMode").value = d.mode;
   const el = document.getElementById("keyStrip");
   if (!d.keys.length) {
-    el.innerHTML = '<span class="pill exhausted">Belum ada Gemini API Key — Tambahkan minimal 1 key di atas atau di HF Secrets!</span>';
+    el.innerHTML = '<span class="pill exhausted">Belum ada Gemini API Key — tambahkan 1 key di atas, key tersimpan di browser ini dan tetap nempel.</span>';
     return;
   }
   el.innerHTML = d.keys.map(k => `
@@ -277,20 +280,20 @@ async function loadKeyStatus() {
 async function addKeys() {
   const val = document.getElementById("newKeyInput").value.trim();
   if (!val) return;
-  const r = await apiFetch("/api/keys/add", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ api_key: val })
-  });
-  if (!r.ok) { const d = await r.json().catch(() => ({})); return alert(d.detail || "Gagal menambah key."); }
+  // Key disimpan di browser ini supaya tetap nempel dan tidak
+  // bolak-balik mengisi; server menerimanya tiap request.
+  const existing = (localStorage.getItem("atm_gemini_keys") || "").split(",").map(s => s.trim()).filter(Boolean);
+  for (const k of val.split(",").map(s => s.trim()).filter(Boolean)) {
+    if (!existing.includes(k) && existing.length < 20) existing.push(k);
+  }
+  localStorage.setItem("atm_gemini_keys", existing.join(","));
   document.getElementById("newKeyInput").value = "";
-  loadKeyStatus();
+  await loadKeyStatus();
+  alert("Gemini API Key tersimpan di browser ini dan akan tetap nempel.");
 }
 
 async function setRotationMode() {
-  await apiFetch("/api/keys/mode", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ mode: document.getElementById("rotationMode").value })
-  });
+  localStorage.setItem("atm_rotation_mode", document.getElementById("rotationMode").value);
 }
 
 async function scrapeTarget() {
